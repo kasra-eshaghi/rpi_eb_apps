@@ -1,0 +1,14 @@
+# Build output
+build/
+build-*/
+
+# Editor / tooling
+.vscode/
+.cache/
+compile_commands.json
+
+# Recordings and camera settings
+*.raw
+*.hdf5
+*.dat
+settings.json
