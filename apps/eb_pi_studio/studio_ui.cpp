@@ -78,21 +78,13 @@ void centered_text_disabled(const char *text) {
     ImGui::TextDisabled("%s", text);
 }
 
-/// Two-column row in an info table.
-void info_row(const char *label, const std::string &value) {
-    ImGui::TableNextRow();
-    ImGui::TableSetColumnIndex(0);
-    ImGui::TextDisabled("%s", label);
-    ImGui::TableSetColumnIndex(1);
-    ImGui::TextWrapped("%s", value.empty() ? "-" : value.c_str());
-}
-
 } // namespace
 
 StudioUi::StudioUi() {
     set_ui_theme(true);
     set_palette(Palette::Dark);
     init_settings_paths();
+    init_recordings_dir();
     camera_.set_slice_settings(slice_settings_);
     refresh_sources();
 }
@@ -111,6 +103,14 @@ void StudioUi::log(std::string line) {
 // ---------------------------------------------------------------------------------------------
 // Engine -> UI
 // ---------------------------------------------------------------------------------------------
+
+void StudioUi::show_frame(eb::EventWindow window) {
+    shown_       = std::move(window);
+    have_frame_  = true;
+    frame_dirty_ = true;
+    ++frames_shown_;
+    shown_rate_.add(1, ImGui::GetTime());
+}
 
 void StudioUi::update() {
     const double now = ImGui::GetTime();
@@ -132,15 +132,15 @@ void StudioUi::update() {
         }
     }
 
-    if (camera_.is_open() && frame_mode_ == FrameMode::Packets) {
+    update_recording();
+
+    if (player_) {
+        update_playback();
+    } else if (camera_.is_open() && frame_mode_ == FrameMode::Packets) {
         auto taken = camera_.take_latest();
         if (!paused_) {
             if (taken.slice) {
-                shown_       = eb::EventWindow::from_slice(taken.slice);
-                have_frame_  = true;
-                frame_dirty_ = true;
-                ++frames_shown_;
-                shown_rate_.add(1, now);
+                show_frame(eb::EventWindow::from_slice(taken.slice));
             }
             frames_dropped_ += taken.skipped;
             dropped_rate_.add(taken.skipped, now);
@@ -156,11 +156,7 @@ void StudioUi::update() {
             }
             auto w = camera_.recent_window(accumulation_us_);
             if (w.t_end > 0) {
-                shown_       = std::move(w);
-                have_frame_  = true;
-                frame_dirty_ = true;
-                ++frames_shown_;
-                shown_rate_.add(1, now);
+                show_frame(std::move(w));
             }
         }
     }
@@ -179,10 +175,10 @@ void StudioUi::rebuild_frame() {
         rebuild_scene();
         return;
     }
-    const auto &info = camera_.info();
+    const int width = source_width(), height = source_height();
     if (view_mode_ == ViewMode::TimeSurface) {
-        if (info.width > 0 && (time_surface_.width() != info.width || time_surface_.height() != info.height)) {
-            time_surface_.resize(info.width, info.height);
+        if (width > 0 && (time_surface_.width() != width || time_surface_.height() != height)) {
+            time_surface_.resize(width, height);
         }
         if (time_surface_.width() > 0) {
             time_surface_.update(shown_, surface_map_);
@@ -190,8 +186,8 @@ void StudioUi::rebuild_frame() {
         }
         return;
     }
-    if (info.width > 0 && (frame_.width() != info.width || frame_.height() != info.height)) {
-        frame_.resize(info.width, info.height);
+    if (width > 0 && (frame_.width() != width || frame_.height() != height)) {
+        frame_.resize(width, height);
     }
     if (frame_.width() == 0) {
         return;
@@ -226,6 +222,7 @@ void StudioUi::refresh_sources() {
 }
 
 void StudioUi::open_camera(const std::string &serial) {
+    close_file();
     source_error_.clear();
     shown_      = eb::EventWindow();
     have_frame_ = false;
@@ -260,6 +257,7 @@ void StudioUi::close_camera() {
     if (!camera_.is_open()) {
         return;
     }
+    stop_recording();
     const auto st = camera_.stats();
     camera_.close();
     shown_      = eb::EventWindow();
@@ -312,6 +310,13 @@ void StudioUi::set_palette(Palette p) {
 }
 
 void StudioUi::set_paused(bool paused) {
+    if (player_ && !paused) {
+        if (player_->at_end()) {
+            player_->restart();
+        }
+        play_started_ = ImGui::GetTime();
+        played_us_.reset();
+    }
     paused_ = paused;
     next_frame_time_ = 0.0; // on resume, show a fresh frame right away
 }
@@ -335,7 +340,7 @@ void StudioUi::apply_history_length() {
 
 void StudioUi::draw() {
     const ImGuiIO &io = ImGui::GetIO();
-    if (camera_.is_open() && !io.WantTextInput && ImGui::IsKeyPressed(ImGui::GetKeyIndex(ImGuiKey_Space), false)) {
+    if (source_open() && !io.WantTextInput && ImGui::IsKeyPressed(ImGui::GetKeyIndex(ImGuiKey_Space), false)) {
         set_paused(!paused_);
     }
     if (!io.WantTextInput && !dragging_ && ImGui::IsKeyPressed(ImGui::GetKeyIndex(ImGuiKey_Escape), false)) {
@@ -348,10 +353,10 @@ void StudioUi::draw() {
     const ImGuiViewport *vp = ImGui::GetMainViewport();
     ImGui::SetNextWindowPos(vp->WorkPos);
     ImGui::SetNextWindowSize(vp->WorkSize);
+    ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(0.0f, 0.0f)); // first: popped last
     ImGui::PushStyleVar(ImGuiStyleVar_WindowRounding, 0.0f);
     ImGui::PushStyleVar(ImGuiStyleVar_WindowBorderSize, 0.0f);
     ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(4.0f, 4.0f));
-    ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(0.0f, 0.0f));
     const ImGuiWindowFlags host_flags = ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove |
                                         ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoBringToFrontOnFocus;
     ImGui::Begin("##host", nullptr, host_flags);
@@ -368,7 +373,14 @@ void StudioUi::draw() {
     const float main_view_width = std::max(kMinPanelSize, avail.x - kSplitterThickness - side_panel_width_);
 
     // Top row: main view | splitter | side panel.
-    draw_main_view(main_view_width, top_height);
+    // A recording has its playback bar under the main view.
+    const float bar_height = player_ ? std::min(playback_bar_height(), top_height * 0.5f) : 0.0f;
+    ImGui::BeginGroup();
+    draw_main_view(main_view_width, top_height - bar_height);
+    if (player_) {
+        draw_playback_bar(main_view_width, bar_height);
+    }
+    ImGui::EndGroup();
     ImGui::SameLine();
     splitter("##split_side", true, top_height, -1.0f, side_panel_width_, avail.x - kSplitterThickness - kMinPanelSize);
     ImGui::SameLine();
@@ -425,8 +437,8 @@ void StudioUi::draw_main_view(float width, float height) {
                       ImGuiWindowFlags_HorizontalScrollbar | ImGuiWindowFlags_NoScrollWithMouse);
     ImGui::PopStyleColor();
 
-    if (!camera_.is_open()) {
-        centered_text_disabled("No source open: pick a camera in the side panel");
+    if (!source_open()) {
+        centered_text_disabled("No source open: pick a camera or a recording in the side panel");
     } else if (!have_frame_) {
         centered_text_disabled("Waiting for events...");
     } else if (is_3d(view_mode_)) {
@@ -434,7 +446,7 @@ void StudioUi::draw_main_view(float width, float height) {
     } else if (texture_.valid()) {
         draw_image_view();
     }
-    if (camera_.is_open()) {
+    if (source_open()) {
         draw_view_banners();
     }
     ImGui::EndChild();
@@ -485,6 +497,12 @@ void StudioUi::draw_side_panel(float width, float height) {
             draw_stream_section();
         }
     }
+    if (open && ImGui::CollapsingHeader("Record", ImGuiTreeNodeFlags_DefaultOpen)) {
+        draw_record_section();
+    }
+    if (ImGui::CollapsingHeader("Recordings", player_ || !open ? ImGuiTreeNodeFlags_DefaultOpen : 0)) {
+        draw_files_section();
+    }
     if (ImGui::CollapsingHeader("View mode", ImGuiTreeNodeFlags_DefaultOpen)) {
         draw_view_section();
     }
@@ -514,7 +532,11 @@ void StudioUi::draw_side_panel(float width, float height) {
             draw_camera_state_section();
         }
     }
-    if (ImGui::CollapsingHeader("Camera info")) {
+    if (player_) {
+        if (ImGui::CollapsingHeader("File info", ImGuiTreeNodeFlags_DefaultOpen)) {
+            draw_file_info_section();
+        }
+    } else if (ImGui::CollapsingHeader("Camera info")) {
         draw_camera_info_section();
     }
     ImGui::EndChild();
@@ -673,7 +695,7 @@ void StudioUi::draw_accumulation_settings() {
     ImGui::NewLine();
 
     // What the combination means.
-    const double period_us = 1e6 / accumulation_fps_;
+    const double period_us = 1e6 / accumulation_fps_ * (player_ ? playback_speed_ : 1.0); // in event time
     const double ratio     = static_cast<double>(accumulation_us_) / period_us;
     if (ratio < 0.99) {
         ImGui::TextWrapped("Gaps: frames are %s apart, each shows %s, so about %.0f%% of events are shown.",
@@ -698,9 +720,10 @@ void StudioUi::draw_frames_section() {
     int mode = static_cast<int>(frame_mode_);
     bool changed = ImGui::RadioButton("Packets", &mode, static_cast<int>(FrameMode::Packets));
     if (ImGui::IsItemHovered()) {
-        ImGui::SetTooltip("Cut the stream into consecutive packets; each packet is one frame,\n"
-                          "shown as soon as it is complete. Packets that arrive faster than the\n"
-                          "display refresh are dropped.");
+        ImGui::SetTooltip("Cut the stream into consecutive packets; each packet is one frame.\n"
+                          "Live: shown as soon as it is complete; packets that arrive faster than\n"
+                          "the display refresh are dropped. Recordings: shown at the frame rate\n"
+                          "set in the playback bar; none is dropped.");
     }
     ImGui::SameLine();
     changed |= ImGui::RadioButton("Accumulation + fps", &mode, static_cast<int>(FrameMode::Accumulation));
@@ -727,7 +750,7 @@ void StudioUi::draw_frames_section() {
 }
 
 void StudioUi::draw_display_section() {
-    ImGui::BeginDisabled(!camera_.is_open());
+    ImGui::BeginDisabled(!source_open());
     if (ImGui::Button(paused_ ? "Resume (Space)" : "Pause (Space)", ImVec2(-1, 0))) {
         set_paused(!paused_);
     }
@@ -843,7 +866,21 @@ void StudioUi::draw_status_bar() {
     ImGui::AlignTextToFramePadding();
     ImGui::Text(" ");
     ImGui::SameLine();
-    if (!camera_.is_open()) {
+    if (player_) {
+        if (paused_) {
+            ImGui::TextColored(kWarnColour, player_->at_end() ? "END" : "PAUSED");
+        } else {
+            ImGui::TextColored(kOkColour, "PLAYING");
+        }
+        ImGui::SameLine();
+        const double span = static_cast<double>(shown_.duration()) / 1e6;
+        ImGui::Text("  %s  |  event rate %s  |  shown %.1f fps", player_->info().path.filename().c_str(),
+                    format_rate(span > 0.0 ? static_cast<double>(shown_.size()) / span : 0.0).c_str(),
+                    shown_rate_.rate(now));
+        if (ImGui::IsItemHovered()) {
+            ImGui::SetTooltip("Event rate of the frame on screen.");
+        }
+    } else if (!camera_.is_open()) {
         ImGui::TextDisabled("No source");
     } else {
         const auto st = camera_.stats();
@@ -868,10 +905,14 @@ void StudioUi::draw_status_bar() {
             ImGui::Text("  |  last %s every %s", format_duration_us(accumulation_us_).c_str(),
                         format_duration_us(1'000'000 / accumulation_fps_).c_str());
         }
+        if (camera_.is_recording()) {
+            ImGui::SameLine();
+            ImGui::TextColored(kErrorColour, "  |  REC %s", format_bytes(recording_.bytes).c_str());
+        }
     }
     ImGui::SameLine();
     ImGui::TextDisabled("  |  UI %.0f fps", ImGui::GetIO().Framerate);
-    if (camera_.is_open() && texture_.valid() && !is_3d(view_mode_)) {
+    if (source_open() && texture_.valid() && !is_3d(view_mode_)) {
         ImGui::SameLine();
         ImGui::TextDisabled("  |  zoom %.2fx", shown_zoom_);
     }

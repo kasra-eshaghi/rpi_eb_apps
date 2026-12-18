@@ -37,11 +37,6 @@ const char *sync_name(eb::SyncMode m) {
     return "Standalone";
 }
 
-std::filesystem::path default_dir() {
-    const char *home = std::getenv("HOME");
-    return std::filesystem::path(home ? home : ".") / "eb_pi_studio";
-}
-
 void copy_path(char *dst, std::size_t size, const std::filesystem::path &p) {
     std::snprintf(dst, size, "%s", p.string().c_str());
 }
@@ -55,13 +50,6 @@ std::string ensure_parent(const std::filesystem::path &path) {
     return ec ? "Cannot create " + path.parent_path().string() + ": " + ec.message() : std::string();
 }
 
-/// A small heading with a line under it (ImGui 1.86 has no SeparatorText).
-void section_title(const char *text) {
-    ImGui::Spacing();
-    ImGui::TextDisabled("%s", text);
-    ImGui::Separator();
-}
-
 ImVec2 operator+(const ImVec2 &a, const ImVec2 &b) {
     return ImVec2(a.x + b.x, a.y + b.y);
 }
@@ -73,8 +61,8 @@ ImVec2 operator+(const ImVec2 &a, const ImVec2 &b) {
 // ---------------------------------------------------------------------------------------------
 
 void StudioUi::init_settings_paths() {
-    copy_path(bias_path_, sizeof(bias_path_), default_dir() / "biases.bias");
-    copy_path(state_path_, sizeof(state_path_), default_dir() / "camera_state.json");
+    copy_path(bias_path_, sizeof(bias_path_), app_dir() / "biases.bias");
+    copy_path(state_path_, sizeof(state_path_), app_dir() / "camera_state.json");
 }
 
 void StudioUi::refresh_settings() {
@@ -123,6 +111,10 @@ void StudioUi::apply_region(const eb::RegionConfig &region, const char *what) {
     if (!s) {
         return;
     }
+    if (camera_.is_recording()) { // user decision 2026-12-18: a long mask write has crashed OpenEB
+        report(std::string("not possible while recording"), what);
+        return;
+    }
     const auto t0       = std::chrono::steady_clock::now();
     const auto before   = s->region_method();
     const bool failed   = report(s->set_region(region), what);
@@ -141,7 +133,7 @@ void StudioUi::apply_region(const eb::RegionConfig &region, const char *what) {
 
 void StudioUi::reset_camera_to_defaults() {
     eb::CameraSettings *s = camera_.settings();
-    if (!s) {
+    if (!s || camera_.is_recording()) {
         return;
     }
     settings_error_.clear();
@@ -174,6 +166,7 @@ void StudioUi::draw_stream_section() {
     const bool streaming = camera_.is_streaming();
     if (streaming) {
         if (ImGui::Button("Stop event stream###stream", ImVec2(-1, 0))) {
+            stop_recording();
             report(camera_.set_streaming(false), "Stopping the event stream");
             refresh_settings();
         }
@@ -274,6 +267,8 @@ void StudioUi::draw_region_section() {
     }
     const eb::RegionConfig &r = s->region();
     const int max_windows     = eb::driver_abi::kMaxRoiWindows;
+    draw_locked_note();
+    ImGui::BeginDisabled(camera_.is_recording());
 
     // Mouse tool on the image.
     int tool = static_cast<int>(tool_);
@@ -413,6 +408,7 @@ void StudioUi::draw_region_section() {
             ImGui::PopStyleColor();
         }
     }
+    ImGui::EndDisabled();
 }
 
 void StudioUi::draw_hot_pixel_section() {
@@ -469,6 +465,8 @@ void StudioUi::draw_hot_pixel_section() {
         ImGui::TextDisabled("Busiest: %s%s", top.c_str(), px.size() > 5 ? ", ..." : "");
         char label[64];
         std::snprintf(label, sizeof(label), "Mask these %zu pixels", px.size());
+        draw_locked_note();
+        ImGui::BeginDisabled(camera_.is_recording());
         if (ImGui::Button(label)) {
             eb::RegionConfig next = s->region();
             for (const auto &[x, y] : px) {
@@ -478,6 +476,7 @@ void StudioUi::draw_hot_pixel_section() {
             hot_counts_.reset();
             hot_result_ = eb::HotPixelResult{};
         }
+        ImGui::EndDisabled();
         ImGui::SameLine();
     }
     if (ImGui::Button("Discard")) {
@@ -570,7 +569,11 @@ void StudioUi::draw_camera_state_section() {
                        "ROI windows). Masked pixels are stored under \"eb_pi_studio\"; only this app uses them.");
     ImGui::SetNextItemWidth(-1);
     ImGui::InputText("##state_path", state_path_, sizeof(state_path_));
-    if (ImGui::Button("Load##state")) {
+    draw_locked_note();
+    ImGui::BeginDisabled(camera_.is_recording());
+    const bool load = ImGui::Button("Load##state");
+    ImGui::EndDisabled();
+    if (load) {
         const auto t0 = std::chrono::steady_clock::now();
         if (!report(s->load_state(state_path_), std::string("Loading ") + state_path_)) {
             char buf[64];
@@ -591,8 +594,14 @@ void StudioUi::draw_camera_state_section() {
     }
 }
 
+void StudioUi::draw_locked_note() {
+    if (camera_.is_recording()) {
+        ImGui::TextColored(kWarnColour, "Locked while recording.");
+    }
+}
+
 void StudioUi::draw_reset_footer() {
-    ImGui::BeginDisabled(!camera_.is_open());
+    ImGui::BeginDisabled(!camera_.is_open() || camera_.is_recording());
     if (ImGui::Button("Reset camera to defaults", ImVec2(-1, 0))) {
         reset_camera_to_defaults();
     }
@@ -813,10 +822,17 @@ void StudioUi::draw_view_banners() {
         banners.push_back({"SENSOR TEST PATTERN ON, not live events (use Reset camera to defaults)",
                            IM_COL32(190, 30, 170, 235)});
     }
+    if (camera_.is_recording()) {
+        banners.push_back({"REC  " + format_time_us(static_cast<long long>(recording_.seconds * 1e6)) + "  " +
+                               format_bytes(recording_.bytes),
+                           IM_COL32(200, 20, 20, 235)});
+    }
     if (camera_.is_open() && !camera_.is_streaming()) {
         banners.push_back({"EVENT STREAM STOPPED", IM_COL32(170, 40, 40, 235)});
     }
-    if (paused_) {
+    if (player_ && paused_ && player_->at_end()) {
+        banners.push_back({"END OF FILE  (Space to play again)", IM_COL32(200, 120, 0, 230)});
+    } else if (paused_) {
         banners.push_back({"PAUSED  (Space to resume)", IM_COL32(200, 120, 0, 230)});
     }
     if (tool_ == ImageTool::DrawWindow) {

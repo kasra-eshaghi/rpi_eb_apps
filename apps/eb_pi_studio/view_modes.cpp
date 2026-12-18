@@ -38,13 +38,13 @@ void StudioUi::set_view_mode(ViewMode mode) {
 }
 
 void StudioUi::rebuild_scene() {
-    const auto &info = camera_.info();
+    const int width = source_width(), height = source_height();
     if (view_mode_ == ViewMode::Points3D) {
-        points_.build(shown_, info.width, info.height, static_cast<std::size_t>(max_points_k_) * 1000);
-        scene_.set_points(points_.points, info.width, info.height);
+        points_.build(shown_, width, height, static_cast<std::size_t>(max_points_k_) * 1000);
+        scene_.set_points(points_.points, width, height);
         return;
     }
-    voxels_.build(shown_, info.width, info.height, voxel_settings_, kMaxVoxelsDrawn);
+    voxels_.build(shown_, width, height, voxel_settings_, kMaxVoxelsDrawn);
     const eb::Rgba on = to_rgba(on_rgb_), off = to_rgba(off_rgb_);
     const auto &lut   = eb::colormap_lut(eb::Colormap::Turbo);
     // Log scale: a few very active cells would otherwise make all others look the same.
@@ -58,7 +58,7 @@ void StudioUi::rebuild_scene() {
         }
         cubes.push_back({v.x, v.y, v.t, 0, c});
     }
-    scene_.set_voxels(cubes, info.width, info.height, voxels_.settings().cell_px, voxels_.settings().time_bins);
+    scene_.set_voxels(cubes, width, height, voxels_.settings().cell_px, voxels_.settings().time_bins);
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -201,7 +201,6 @@ void StudioUi::draw_3d_view() {
     dl->AddImage(scene_.imgui_id(), origin, corner, ImVec2(0, 1), ImVec2(1, 0)); // GL rows run bottom to top
 
     // Axis labels, at the bottom edges of the volume.
-    const auto &info     = camera_.info();
     const eb::Vec3 h     = scene_.half_size();
     const ImU32 text     = brightness > 0.5f ? IM_COL32(40, 40, 40, 255) : IM_COL32(210, 210, 210, 255);
     const long long span = shown_.duration();
@@ -213,7 +212,7 @@ void StudioUi::draw_3d_view() {
         }
     };
     constexpr float kGap = 0.07f;
-    label({0, -h[1] - 2 * kGap, h[2]}, "x: 0.." + std::to_string(info.width - 1));
+    label({0, -h[1] - 2 * kGap, h[2]}, "x: 0.." + std::to_string(source_width() - 1));
     // y: next to whichever upright edge is leftmost on screen, so it never covers the events.
     float left = 1e9f, left_y = 0.0f;
     for (const float ex : {-h[0], h[0]}) {

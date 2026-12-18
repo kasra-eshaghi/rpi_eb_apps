@@ -1,6 +1,7 @@
 #pragma once
 
 #include <cstdint>
+#include <filesystem>
 #include <memory>
 #include <optional>
 #include <string>
@@ -11,11 +12,13 @@
 #include "eb_engine/event_frame.h"
 #include "eb_engine/event_slicer.h"
 #include "eb_engine/event_window.h"
+#include "eb_engine/file_player.h"
 #include "eb_engine/hot_pixels.h"
 #include "eb_engine/live_camera.h"
 #include "eb_engine/orbit_camera.h"
 #include "eb_engine/point_set.h"
 #include "eb_engine/rate_meter.h"
+#include "eb_engine/recordings.h"
 #include "eb_engine/time_surface.h"
 #include "eb_engine/voxel_grid.h"
 #include "gl_texture.h"
@@ -38,6 +41,8 @@ public:
 
     /// Opens the first camera found (command-line option --open).
     void open_first_camera();
+    /// Opens a recording and plays it (command-line option --play).
+    void open_file(const std::filesystem::path &path);
 
     /// Adds a line to the log panel and prints it on the terminal.
     void log(std::string line);
@@ -69,6 +74,35 @@ private:
     void draw_bottom_panel(float width, float height);
     void draw_status_bar();
 
+    // The open source: the camera or a recording, never both.
+    bool source_open() const {
+        return camera_.is_open() || player_ != nullptr;
+    }
+    int source_width() const {
+        return player_ ? player_->info().width : camera_.info().width;
+    }
+    int source_height() const {
+        return player_ ? player_->info().height : camera_.info().height;
+    }
+    /// Puts a frame on screen, whatever it comes from.
+    void show_frame(eb::EventWindow window);
+
+    // Recording and playback (playback_panel.cpp).
+    void update_recording();
+    void update_playback();
+    void close_file();
+    void start_recording();
+    void stop_recording(); ///< does nothing if not recording
+    void draw_record_section();
+    void draw_files_section();
+    void draw_file_info_section();
+    void draw_playback_bar(float width, float height);
+    float playback_bar_height() const;
+    void init_recordings_dir();
+    void set_recordings_dir(const std::string &dir);
+    void refresh_files();
+    eb::PlaybackSettings playback_settings() const;
+
     void draw_source_section();
     void draw_frames_section();
     void draw_packet_settings();
@@ -91,6 +125,7 @@ private:
     void draw_sync_section();
     void draw_camera_state_section();
     void draw_reset_footer();
+    void draw_locked_note(); ///< "Locked while recording", if so
     /// Mouse tools and overlays on the image; `origin`/`zoom` place sensor pixels on screen.
     void handle_image_tools(const ImVec2 &origin, float zoom);
     void draw_image_overlays(const ImVec2 &origin, float zoom);
@@ -127,6 +162,27 @@ private:
     std::vector<eb::SourceEntry> sources_;
     int selected_source_ = 0;
     std::string source_error_;
+
+    // --- Recording ----------------------------------------------------------------------------
+    std::filesystem::path recordings_dir_; ///< the file browser stays inside this folder
+    char recordings_dir_edit_[512] = {};
+    char record_name_[128]         = {}; ///< empty: a name made from date and time
+    eb::LiveCamera::RecordingStatus recording_; ///< refreshed a few times per second
+    double next_recording_check_ = 0.0;
+    std::uintmax_t free_bytes_   = 0;
+
+    // --- File browser and playback --------------------------------------------------------------
+    std::filesystem::path browse_dir_;
+    std::vector<eb::RecordingEntry> files_;
+    std::string files_error_;
+    std::filesystem::path selected_file_;
+    std::unique_ptr<eb::FilePlayer> player_; ///< null when no file is open
+    int playback_fps_      = 30;   ///< Packets mode: packets shown per second
+    float playback_speed_  = 1.0f; ///< Accumulation mode
+    bool seek_dragging_    = false; ///< the seek bar is held: playing waits
+    eb::RateMeter played_us_;       ///< recording time played per second = measured speed
+    double play_started_   = 0.0;   ///< UI time when playing (re)started
+    double measured_speed_ = 0.0;   ///< 0 until measured; kept while paused
 
     // --- Frames (applied to the camera on change) ----------------------------------------------
     FrameMode frame_mode_ = FrameMode::Packets;

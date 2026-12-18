@@ -33,8 +33,9 @@ apps/eb_pi_studio/    Metavision Studio-style viewer (Dear ImGui + GLFW + OpenGL
 libs/eb_engine/       engine library used by the app; no UI code, unit-testable headless
 third_party/          vendored ImPlot v0.14, ImGui OpenGL3 backend, nlohmann/json (see its README)
 tests/                sdk_smoke_test, engine unit tests (no hardware, label `engine`),
-                      camera_discovery_test, live_camera_test and camera_settings_test
-                      (need the camera, label `hardware`; camera_settings_test takes ~1 min)
+                      camera_discovery_test, live_camera_test, recording_test and
+                      camera_settings_test (need the camera, label `hardware`;
+                      camera_settings_test takes ~1 min)
 ```
 
 ## Run eb_pi_studio
@@ -43,9 +44,10 @@ tests/                sdk_smoke_test, engine unit tests (no hardware, label `eng
 source ~/repos/psee_env.sh        # over SSH this also points windows at the Pi's monitor
 ./build/apps/eb_pi_studio/eb_pi_studio          # pick a camera in the side panel
 ./build/apps/eb_pi_studio/eb_pi_studio --open   # or open the first camera at startup
+./build/apps/eb_pi_studio/eb_pi_studio --play FILE   # or play a recording
 ```
 
-Space pauses/resumes the live view; the mouse wheel over the image zooms; Esc leaves the
+Space pauses/resumes the live view or playback; the mouse wheel over the image zooms; Esc leaves the
 window/mask tool; Ctrl+Q or Ctrl+C quits.
 
 ### View modes
@@ -66,6 +68,34 @@ and mask tools work on the event frame and time surface only.
 
 The event history behind accumulation mode is capped at 20 million events (320 MB), so in a very
 long burst a frame can be shorter than asked; "Shown frame" gives the actual length.
+
+### Recording and playback
+
+**Record** (with the camera open) writes the event stream to a RAW file in the recordings folder,
+`~/recordings` by default (change it under "Recordings"; the app remembers it in
+`~/eb_pi_studio/recordings_folder.txt`). The biases (`.bias`) and all camera settings (`.json`) at
+the start are saved next to it. Existing files are never overwritten.
+
+- A recording ends when the event stream stops or the camera is closed, because timestamps restart
+  with the stream. It also ends by itself with less than 500 MB free, or if the disk falls 1 GB behind.
+- ROI/RONI, the pixel mask, loading a camera state and "Reset camera to defaults" are locked while
+  recording: a long pixel-mask write has occasionally crashed OpenEB.
+- About 8 bytes per event for a normal scene: 1 Mev/s is roughly 8 MB/s.
+
+**Play** RAW, HDF5 and DAT files from the recordings browser. The frame settings and view modes are
+the same as for the camera. Every frame is shown, none is dropped:
+
+| Frames              | Playback speed                                                             |
+|---------------------|----------------------------------------------------------------------------|
+| Packets by time     | packet time x frames/s, e.g. 33 ms x 30/s = 0.99x                            |
+| Packets by count, mixed | varies with the event rate; the measured speed is shown                |
+| Accumulation + fps  | set directly ("speed"); each frame moves 1/fps x speed forward              |
+
+- Seeking in a RAW file needs an index, `<file>.raw.tmp_index`, which OpenEB builds next to the file
+  the first time it is opened. The seek bar says so until it is ready; playing works meanwhile.
+- DAT files have no index: seeking reads the file up to the position, which is slower in long files.
+- "File info" reads the whole file once in the background for the event count and duration.
+- A frame holds at most 20 million events; a longer packet or accumulation shows only its newest ones.
 
 ### Camera settings
 

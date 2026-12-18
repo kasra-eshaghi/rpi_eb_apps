@@ -3,6 +3,7 @@
 add_executable(eb_pi_studio
     gl_texture.cpp
     main.cpp
+    playback_panel.cpp
     scene3d.cpp
     settings_panel.cpp
     studio_ui.cpp

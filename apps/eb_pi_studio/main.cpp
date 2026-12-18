@@ -36,12 +36,18 @@ std::string gl_string(GLenum name) {
 } // namespace
 
 int main(int argc, char **argv) {
-    bool open_first = false;
+    bool open_first       = false;
+    const char *play_file = nullptr;
     for (int i = 1; i < argc; ++i) {
         if (std::strcmp(argv[i], "--open") == 0) {
             open_first = true;
+        } else if (std::strcmp(argv[i], "--play") == 0 && i + 1 < argc) {
+            play_file = argv[++i];
         } else {
-            std::printf("Usage: %s [--open]\n  --open   open the first camera found at startup\n", argv[0]);
+            std::printf("Usage: %s [--open | --play FILE]\n"
+                        "  --open        open the first camera found at startup\n"
+                        "  --play FILE   play a recording (RAW, HDF5 or DAT)\n",
+                        argv[0]);
             return std::strcmp(argv[i], "--help") == 0 || std::strcmp(argv[i], "-h") == 0 ? 0 : 1;
         }
     }
@@ -99,7 +105,9 @@ int main(int argc, char **argv) {
           "GL: " + gl_string(GL_VERSION) + " | " + gl_string(GL_RENDERER)}) {
         ui->log(line);
     }
-    if (open_first) {
+    if (play_file) {
+        ui->open_file(play_file);
+    } else if (open_first) {
         ui->open_first_camera();
     }
 

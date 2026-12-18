@@ -4,6 +4,8 @@
 
 #include <cstdint>
 #include <cstdio>
+#include <cstdlib>
+#include <filesystem>
 #include <string>
 
 #include <imgui.h>
@@ -50,6 +52,50 @@ inline std::string format_count(std::uint64_t n) {
         out += digits[i];
     }
     return out;
+}
+
+/// Position in a recording: "0:07.250", "12:03.004".
+inline std::string format_time_us(long long us) {
+    char buf[32];
+    const long long ms = (us < 0 ? 0 : us) / 1000;
+    std::snprintf(buf, sizeof(buf), "%lld:%02lld.%03lld", ms / 60'000, ms / 1000 % 60, ms % 1000);
+    return buf;
+}
+
+/// "812 kB", "34.5 MB", "1.20 GB".
+inline std::string format_bytes(std::uintmax_t bytes) {
+    char buf[32];
+    const double b = static_cast<double>(bytes);
+    if (b >= 1e9) {
+        std::snprintf(buf, sizeof(buf), "%.2f GB", b / 1e9);
+    } else if (b >= 1e6) {
+        std::snprintf(buf, sizeof(buf), "%.1f MB", b / 1e6);
+    } else {
+        std::snprintf(buf, sizeof(buf), "%.0f kB", b / 1e3);
+    }
+    return buf;
+}
+
+/// Where the app keeps its own files: ~/eb_pi_studio
+inline std::filesystem::path app_dir() {
+    const char *home = std::getenv("HOME");
+    return std::filesystem::path(home ? home : ".") / "eb_pi_studio";
+}
+
+/// A small heading with a line under it (ImGui 1.86 has no SeparatorText).
+inline void section_title(const char *text) {
+    ImGui::Spacing();
+    ImGui::TextDisabled("%s", text);
+    ImGui::Separator();
+}
+
+/// Two-column row in an info table.
+inline void info_row(const char *label, const std::string &value) {
+    ImGui::TableNextRow();
+    ImGui::TableSetColumnIndex(0);
+    ImGui::TextDisabled("%s", label);
+    ImGui::TableSetColumnIndex(1);
+    ImGui::TextWrapped("%s", value.empty() ? "-" : value.c_str());
 }
 
 /// Hover tooltip for the last item.

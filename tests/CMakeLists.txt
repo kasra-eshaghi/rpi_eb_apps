@@ -13,7 +13,8 @@ add_test(NAME camera_discovery_test COMMAND camera_discovery_test)
 set_tests_properties(camera_discovery_test PROPERTIES LABELS hardware)
 
 # --- eb_engine unit tests (no camera, no display) -------------------------------
-foreach(test_name engine_bounded_queue_test engine_pipeline_test engine_settings_test engine_views_test)
+foreach(test_name engine_bounded_queue_test engine_pipeline_test engine_playback_test engine_settings_test
+        engine_views_test)
     add_executable(${test_name} ${test_name}.cpp)
     target_link_libraries(${test_name} PRIVATE eb_engine project_warnings)
     add_test(NAME ${test_name} COMMAND ${test_name})
@@ -31,3 +32,9 @@ add_executable(camera_settings_test camera_settings_test.cpp)
 target_link_libraries(camera_settings_test PRIVATE eb_engine project_warnings)
 add_test(NAME camera_settings_test COMMAND camera_settings_test)
 set_tests_properties(camera_settings_test PROPERTIES LABELS hardware TIMEOUT 120)
+
+# Records about 2 s and reads the file back.
+add_executable(recording_test recording_test.cpp)
+target_link_libraries(recording_test PRIVATE eb_engine project_warnings)
+add_test(NAME recording_test COMMAND recording_test)
+set_tests_properties(recording_test PROPERTIES LABELS hardware TIMEOUT 60)

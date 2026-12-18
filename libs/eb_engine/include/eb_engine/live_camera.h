@@ -3,6 +3,7 @@
 #include <atomic>
 #include <chrono>
 #include <cstdint>
+#include <filesystem>
 #include <memory>
 #include <mutex>
 #include <optional>
@@ -110,6 +111,33 @@ public:
     /// Seconds until set_streaming(true) can start without waiting (0 if now).
     double seconds_until_start_allowed() const;
 
+    /// Starts recording the event stream to a new RAW file, with the camera settings next to it
+    /// (same name, .bias and .json). Refuses if any of these files exists, the stream is stopped
+    /// or the disk is nearly full. Creates the folder if needed.
+    Error start_recording(const std::filesystem::path &raw_path);
+    /// Finishes the file and checks that all of it was written. Also called when the stream is
+    /// stopped or the camera closed (timestamps restart with the stream); see take_errors().
+    Error stop_recording();
+    bool is_recording() const {
+        return !recording_path_.empty();
+    }
+    struct RecordingStatus {
+        std::filesystem::path path;
+        double seconds          = 0.0; ///< since the start, wall clock
+        std::uint64_t bytes     = 0;   ///< received from the camera
+        std::uint64_t unwritten = 0;   ///< of these, not in the file yet (0 for less than a few MB)
+        std::uintmax_t free     = 0;   ///< free disk space
+    };
+    RecordingStatus recording_status() const;
+    /// Call regularly while recording (a few times per second): stops the recording and returns
+    /// why if the disk is nearly full or can't keep up.
+    Error check_recording();
+
+    /// Recording stops, or doesn't start, with less free space than this.
+    static constexpr std::uintmax_t kMinFreeBytes = 500'000'000;
+    /// Recording stops when this much data waits in memory to be written.
+    static constexpr std::uint64_t kMaxUnwrittenBytes = 1'000'000'000;
+
     /// Changes the sensor's test pattern; the driver only allows it while stopped, so this
     /// stops the stream, sets it, and restarts it if it was running.
     Error set_test_pattern(std::int64_t index);
@@ -137,6 +165,11 @@ private:
     /// Minimum time the stream stays off before it is started again (sensor power cycle).
     static constexpr std::chrono::milliseconds kMinOffTime{1000};
     std::chrono::steady_clock::time_point stopped_at_{}; ///< last time this object stopped the stream
+
+    std::filesystem::path recording_path_; ///< empty when not recording
+    std::chrono::steady_clock::time_point recording_start_{};
+    std::atomic<bool> count_raw_bytes_{false};
+    std::atomic<std::uint64_t> raw_bytes_{0}; ///< RAW data received since recording started
 
     // Used on the camera thread.
     std::unique_ptr<EventSlicer> slicer_;
