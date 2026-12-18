@@ -2,8 +2,22 @@
 # recording, camera control, export). Must never include ImGui or OpenGL headers, so it
 # can be unit-tested without a display.
 add_library(eb_engine STATIC
+    src/camera_info.cpp
+    src/camera_settings.cpp
+    src/event_frame.cpp
+    src/event_slicer.cpp
+    src/event_window.cpp
+    src/hot_pixels.cpp
+    src/live_camera.cpp
+    src/rate_meter.cpp
+    src/recent_events.cpp
+    src/sensor_controls.cpp
+    src/sensor_payloads.cpp
+    src/sensor_subdev.cpp
     src/version.cpp)
 target_include_directories(eb_engine PUBLIC include)
+# nlohmann/json (header-only, vendored) for the camera-state files.
+target_include_directories(eb_engine SYSTEM PRIVATE ${PROJECT_SOURCE_DIR}/third_party/nlohmann)
 target_link_libraries(eb_engine
-    PUBLIC MetavisionSDK::base MetavisionSDK::core MetavisionSDK::stream Threads::Threads
+    PUBLIC MetavisionSDK::base MetavisionSDK::core MetavisionSDK::stream Metavision::HAL Threads::Threads
     PRIVATE project_warnings)

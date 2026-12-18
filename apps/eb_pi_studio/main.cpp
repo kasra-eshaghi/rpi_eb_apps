@@ -1,5 +1,8 @@
 // eb_pi_studio: window, OpenGL ES 3 context and the frame loop. Layout lives in studio_ui.cpp.
+#include <csignal>
 #include <cstdio>
+#include <cstring>
+#include <memory>
 #include <string>
 
 #define GLFW_INCLUDE_ES3
@@ -15,6 +18,12 @@
 
 namespace {
 
+volatile std::sig_atomic_t g_stop_requested = 0; // set by Ctrl+C / SIGTERM
+
+void on_stop_signal(int) {
+    g_stop_requested = 1;
+}
+
 void glfw_error_callback(int error, const char *description) {
     std::fprintf(stderr, "GLFW error %d: %s\n", error, description);
 }
@@ -26,7 +35,20 @@ std::string gl_string(GLenum name) {
 
 } // namespace
 
-int main() {
+int main(int argc, char **argv) {
+    bool open_first = false;
+    for (int i = 1; i < argc; ++i) {
+        if (std::strcmp(argv[i], "--open") == 0) {
+            open_first = true;
+        } else {
+            std::printf("Usage: %s [--open]\n  --open   open the first camera found at startup\n", argv[0]);
+            return std::strcmp(argv[i], "--help") == 0 || std::strcmp(argv[i], "-h") == 0 ? 0 : 1;
+        }
+    }
+
+    // Ctrl+C in the terminal quits cleanly (camera stopped, window closed).
+    std::signal(SIGINT, on_stop_signal);
+    std::signal(SIGTERM, on_stop_signal);
     glfwSetErrorCallback(glfw_error_callback);
     if (!glfwInit()) {
         std::fprintf(stderr,
@@ -62,24 +84,26 @@ int main() {
     font_cfg.SizePixels = 15.0f * scale;
     io.Fonts->AddFontDefault(&font_cfg);
 
-    eb_pi_studio::StudioUi ui; // sets the theme, so scale sizes afterwards
+    // Owns GL textures and the camera: destroyed before the GL context (see the end of main).
+    auto ui = std::make_unique<eb_pi_studio::StudioUi>(); // sets the theme, so scale sizes afterwards
     ImGui::GetStyle().ScaleAllSizes(scale);
 
     ImGui_ImplGlfw_InitForOpenGL(window, true);
     ImGui_ImplOpenGL3_Init("#version 300 es");
 
-    // Startup info, in the log panel and on the terminal.
+    // Startup info (log() also prints to the terminal).
     for (const std::string &line :
          {"eb_pi_studio, engine " + eb::engine_version() + ", OpenEB " + eb::openeb_version(),
           std::string("Dear ImGui ") + IMGUI_VERSION + ", ImPlot " + IMPLOT_VERSION + ", GLFW " +
               glfwGetVersionString(),
           "GL: " + gl_string(GL_VERSION) + " | " + gl_string(GL_RENDERER)}) {
-        std::printf("%s\n", line.c_str());
-        ui.log(line);
+        ui->log(line);
     }
-    std::fflush(stdout);
+    if (open_first) {
+        ui->open_first_camera();
+    }
 
-    while (!glfwWindowShouldClose(window) && !ui.quit_requested()) {
+    while (!glfwWindowShouldClose(window) && !ui->quit_requested() && !g_stop_requested) {
         glfwPollEvents();
 
         const bool ctrl = glfwGetKey(window, GLFW_KEY_LEFT_CONTROL) == GLFW_PRESS ||
@@ -91,7 +115,8 @@ int main() {
         ImGui_ImplOpenGL3_NewFrame();
         ImGui_ImplGlfw_NewFrame();
         ImGui::NewFrame();
-        ui.draw();
+        ui->update();
+        ui->draw();
         ImGui::Render();
 
         int fb_width = 0, fb_height = 0;
@@ -104,6 +129,7 @@ int main() {
         glfwSwapBuffers(window);
     }
 
+    ui.reset(); // closes the camera, frees GL textures while the context still exists
     ImGui_ImplOpenGL3_Shutdown();
     ImGui_ImplGlfw_Shutdown();
     ImPlot::DestroyContext();

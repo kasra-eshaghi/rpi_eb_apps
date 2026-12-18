@@ -1,19 +1,40 @@
 #pragma once
 
+#include <cstdint>
+#include <memory>
+#include <optional>
 #include <string>
 #include <vector>
 
+#include <imgui.h>
+
+#include "eb_engine/event_frame.h"
+#include "eb_engine/event_slicer.h"
+#include "eb_engine/event_window.h"
+#include "eb_engine/hot_pixels.h"
+#include "eb_engine/live_camera.h"
+#include "eb_engine/rate_meter.h"
+#include "gl_texture.h"
+
 namespace eb_pi_studio {
 
-/// Window layout and panels. Owns no OpenGL or GLFW state; call draw() once per frame
-/// between ImGui::NewFrame() and ImGui::Render().
+/// Window layout, panels and the live view. Call update() then draw() once per frame
+/// between ImGui::NewFrame() and ImGui::Render(), with the GL context current.
 class StudioUi {
 public:
     StudioUi();
+    ~StudioUi();
+    StudioUi(const StudioUi &)            = delete;
+    StudioUi &operator=(const StudioUi &) = delete;
 
+    /// Pulls new data from the engine (newest slice, errors) and updates the frame texture.
+    void update();
     void draw();
 
-    /// Adds a line to the log panel.
+    /// Opens the first camera found (command-line option --open).
+    void open_first_camera();
+
+    /// Adds a line to the log panel and prints it on the terminal.
     void log(std::string line);
 
     /// True once the user picked File > Quit.
@@ -22,21 +43,142 @@ public:
     }
 
 private:
+    // Event colour presets; Custom = the user edited a colour.
+    enum class Palette { Dark, Light, CoolWarm, Gray, Custom };
+
+    // How frames are made:
+    //  Packets:      one packet (by time / count / mixed) = one frame, shown as soon as it is complete.
+    //  Accumulation: like Metavision Studio: every 1/fps seconds, show the last `accumulation` of events.
+    enum class FrameMode { Packets, Accumulation };
+
     void draw_menu_bar();
     void draw_main_view(float width, float height);
     void draw_side_panel(float width, float height);
     void draw_bottom_panel(float width, float height);
     void draw_status_bar();
 
-    // Panel sizes in pixels, changed by dragging the splitters.
-    float side_panel_width_    = 340.0f;
-    float bottom_panel_height_ = 200.0f;
+    void draw_source_section();
+    void draw_frames_section();
+    void draw_packet_settings();
+    void draw_accumulation_settings();
+    void draw_display_section();
+    void draw_camera_info_section();
 
-    bool dark_theme_       = true;
-    bool show_imgui_demo_  = false;
-    bool show_implot_demo_ = false;
-    bool quit_requested_   = false;
+    // Camera settings (settings_panel.cpp).
+    void draw_stream_section();
+    void draw_biases_section();
+    void draw_region_section();
+    void draw_hot_pixel_section();
+    void draw_erc_section();
+    void draw_sync_section();
+    void draw_camera_state_section();
+    void draw_reset_footer();
+    /// Mouse tools and overlays on the image; `origin`/`zoom` place sensor pixels on screen.
+    void handle_image_tools(const ImVec2 &origin, float zoom);
+    void draw_image_overlays(const ImVec2 &origin, float zoom);
+    void draw_view_banners();
+    void rebuild_overlay();
 
+    void init_settings_paths();
+    void refresh_settings(); ///< read every setting back from the camera
+    void apply_region(const eb::RegionConfig &region, const char *what);
+    void reset_camera_to_defaults();
+    /// Logs and shows an error; returns true if there was one.
+    bool report(const eb::Error &err, const std::string &what);
+
+    void refresh_sources();
+    void open_camera(const std::string &serial);
+    void close_camera();
+    void set_ui_theme(bool dark);
+    void set_palette(Palette p);
+    void set_paused(bool paused);
+    void set_frame_mode(FrameMode mode);
+    void apply_history_length();
+    void rebuild_frame();
+
+    // --- Layout -----------------------------------------------------------------------------
+    float side_panel_width_    = 360.0f;
+    float bottom_panel_height_ = 170.0f;
+    bool dark_theme_           = true;
+    bool show_imgui_demo_      = false;
+    bool show_implot_demo_     = false;
+    bool quit_requested_       = false;
+
+    // --- Source -----------------------------------------------------------------------------
+    eb::LiveCamera camera_;
+    std::vector<eb::SourceEntry> sources_;
+    int selected_source_ = 0;
+    std::string source_error_;
+
+    // --- Frames (applied to the camera on change) ----------------------------------------------
+    FrameMode frame_mode_ = FrameMode::Packets;
+    eb::SliceSettings slice_settings_;              ///< Packets mode
+    long long accumulation_us_ = 20'000;            ///< Accumulation mode
+    int accumulation_fps_      = 30;                ///< Accumulation mode
+    double next_frame_time_    = 0.0;               ///< Accumulation mode: UI time (s) of the next frame
+
+    // --- Display ------------------------------------------------------------------------------
+    bool paused_      = false;
+    Palette palette_  = Palette::Dark;
+    float bg_rgb_[3]  = {0, 0, 0};
+    float on_rgb_[3]  = {1, 1, 1};
+    float off_rgb_[3] = {0, 0, 1};
+    bool zoom_fit_    = true;
+    float zoom_       = 2.0f;  ///< used when zoom_fit_ is false
+    float shown_zoom_ = 1.0f;  ///< zoom actually used in the last frame (for the status bar)
+
+    eb::EventWindow shown_;     ///< events on screen
+    bool have_frame_ = false;   ///< shown_ holds a frame (it may have no events)
+    eb::EventFrame frame_;
+    GlTexture texture_;
+    bool frame_dirty_ = false;
+
+    // --- Statistics ---------------------------------------------------------------------------
+    std::uint64_t frames_shown_   = 0;
+    std::uint64_t frames_dropped_ = 0; ///< Packets mode: packets never shown (not counted while paused)
+    eb::RateMeter shown_rate_;         ///< frames shown per second
+    eb::RateMeter dropped_rate_;       ///< Packets mode: packets dropped per second
+    int hover_x_ = -1, hover_y_ = -1;  ///< sensor pixel under the mouse, -1 if none
+
+    // --- Camera settings, as read back from the camera (refresh_settings) ------------------------
+    struct SettingsCache {
+        bool valid = false;
+        std::vector<eb::BiasState> biases;
+        eb::ErcState erc;
+        eb::SyncMode sync = eb::SyncMode::Standalone;
+        std::optional<std::int64_t> test_pattern;
+        bool region_in_sync = true;
+        eb::RegionMethod region_method = eb::RegionMethod::None;
+    };
+    SettingsCache cam_;
+    double next_settings_refresh_ = 0.0;
+    std::string settings_error_;       ///< last error from a settings change, shown in the footer
+    std::uint32_t erc_rate_edit_ = 0;  ///< ERC rate being typed (applied on Enter / leaving the field)
+    bool erc_rate_editing_       = false;
+    char bias_path_[512]  = {};     ///< .bias file to load / save
+    char state_path_[512] = {};     ///< camera-state JSON to load / save
+
+    // --- Image tools (ROI windows, mask brush) ----------------------------------------------------
+    enum class ImageTool { None, DrawWindow, MaskBrush };
+    ImageTool tool_     = ImageTool::None;
+    bool show_overlays_ = true;
+    int brush_size_     = 1;            ///< square brush, pixels per side
+    bool dragging_      = false;
+    bool drag_masks_    = true;         ///< MaskBrush: left button masks, right button unmasks
+    int drag_x0_ = 0, drag_y0_ = 0;     ///< drag start (sensor pixel)
+    int drag_x1_ = 0, drag_y1_ = 0;     ///< current drag position (sensor pixel)
+    eb::PixelMask brush_mask_;          ///< user mask being painted (applied on release)
+    GlTexture overlay_;
+    bool overlay_dirty_ = true;
+    std::vector<std::uint8_t> overlay_rgba_;
+
+    // --- Hot-pixel finder ---------------------------------------------------------------------------
+    float hot_count_s_   = 1.0f;        ///< counting time, s of camera time
+    float hot_k_sigma_   = 5.0f;
+    std::optional<std::vector<std::uint32_t>> hot_counts_; ///< last count
+    eb::HotPixelResult hot_result_;
+
+    // --- Log ----------------------------------------------------------------------------------
     std::vector<std::string> log_lines_;
     bool log_scroll_to_bottom_ = false;
 };

@@ -31,17 +31,44 @@ CMakeLists.txt        top level: compiler settings, finds OpenEB and the UI libr
 cmake/                FindImGui.cmake (Debian's libimgui-dev)
 apps/eb_pi_studio/    Metavision Studio-style viewer (Dear ImGui + GLFW + OpenGL ES 3)
 libs/eb_engine/       engine library used by the app; no UI code, unit-testable headless
-third_party/          vendored ImPlot v0.14 and ImGui OpenGL3 backend (see its README)
-tests/                sdk_smoke_test, engine unit tests (no hardware) and
-                      camera_discovery_test (needs the camera, label `hardware`)
+third_party/          vendored ImPlot v0.14, ImGui OpenGL3 backend, nlohmann/json (see its README)
+tests/                sdk_smoke_test, engine unit tests (no hardware, label `engine`),
+                      camera_discovery_test, live_camera_test and camera_settings_test
+                      (need the camera, label `hardware`; camera_settings_test takes ~1 min)
 ```
 
 ## Run eb_pi_studio
 
 ```bash
 source ~/repos/psee_env.sh        # over SSH this also points windows at the Pi's monitor
-./build/apps/eb_pi_studio/eb_pi_studio
+./build/apps/eb_pi_studio/eb_pi_studio          # pick a camera in the side panel
+./build/apps/eb_pi_studio/eb_pi_studio --open   # or open the first camera at startup
 ```
+
+Space pauses/resumes the live view; the mouse wheel over the image zooms; Esc leaves the
+window/mask tool; Ctrl+Q or Ctrl+C quits.
+
+### Camera settings
+
+The side panel (once a camera is open) has sections for biases, ROI/RONI windows and the pixel
+mask, a hot-pixel finder, the event rate controller (ERC), sync and
+camera-state JSON; "Reset camera to defaults" stays at the bottom. Every value shown is read back
+from the camera. Only controls the GenX320 driver already exposes are used, within its ranges.
+
+Things the GenX320 and its driver impose:
+
+- **Windows and pixel mask share the sensor's per-pixel switches.** With no masked pixels the
+  windows go to the sensor's ROI unit; as soon as one pixel is masked, windows and mask are
+  combined into one per-pixel mask (the first switch takes ~1.3 s; later brush strokes ~5 ms).
+- **The ROI unit cannot reach the last column/row (319)**; per-pixel mode is exact.
+- **Several ROI windows do not create "ghost" regions** where their rows and columns cross
+  (measured: only the windows produce events).
+- **Stopping the stream powers the sensor off.** It must stay off >= 1 s (faster restarts have
+  crashed the Pi's CSI driver); the app enforces it, and re-applies the ERC rate and the
+  region on start (the driver loses them).
+- Default files: `~/eb_pi_studio/biases.bias` and `~/eb_pi_studio/camera_state.json`. The JSON
+  loads in `metavision_viewer -j` (biases, ERC, sync, ROI windows); masked pixels are stored
+  under the extra key `"eb_pi_studio"` and only this app uses them.
 
 ## Linking to OpenEB
 

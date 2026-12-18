@@ -13,7 +13,21 @@ add_test(NAME camera_discovery_test COMMAND camera_discovery_test)
 set_tests_properties(camera_discovery_test PROPERTIES LABELS hardware)
 
 # --- eb_engine unit tests (no camera, no display) -------------------------------
-add_executable(engine_bounded_queue_test engine_bounded_queue_test.cpp)
-target_link_libraries(engine_bounded_queue_test PRIVATE eb_engine project_warnings)
-add_test(NAME engine_bounded_queue_test COMMAND engine_bounded_queue_test)
-set_tests_properties(engine_bounded_queue_test PROPERTIES LABELS engine TIMEOUT 30)
+foreach(test_name engine_bounded_queue_test engine_pipeline_test engine_settings_test)
+    add_executable(${test_name} ${test_name}.cpp)
+    target_link_libraries(${test_name} PRIVATE eb_engine project_warnings)
+    add_test(NAME ${test_name} COMMAND ${test_name})
+    set_tests_properties(${test_name} PROPERTIES LABELS engine TIMEOUT 30)
+endforeach()
+
+# --- eb_engine hardware tests (camera needed) -------------------------------------
+add_executable(live_camera_test live_camera_test.cpp)
+target_link_libraries(live_camera_test PRIVATE eb_engine project_warnings)
+add_test(NAME live_camera_test COMMAND live_camera_test)
+set_tests_properties(live_camera_test PROPERTIES LABELS hardware TIMEOUT 60)
+
+# Changes every camera setting and measures the effect; resets everything at the end.
+add_executable(camera_settings_test camera_settings_test.cpp)
+target_link_libraries(camera_settings_test PRIVATE eb_engine project_warnings)
+add_test(NAME camera_settings_test COMMAND camera_settings_test)
+set_tests_properties(camera_settings_test PROPERTIES LABELS hardware TIMEOUT 120)

@@ -9,18 +9,9 @@
 
 #include "eb_engine/bounded_queue.h"
 #include "eb_engine/version.h"
+#include "test_check.h"
 
 namespace {
-
-int g_failures = 0;
-
-#define CHECK(cond)                                                                       \
-    do {                                                                                  \
-        if (!(cond)) {                                                                    \
-            std::cerr << "FAIL " << __FILE__ << ':' << __LINE__ << ": " #cond << '\n';    \
-            ++g_failures;                                                                 \
-        }                                                                                 \
-    } while (0)
 
 void test_fifo_order() {
     eb::BoundedQueue<int> q(4);
@@ -119,10 +110,5 @@ int main() {
     test_clear_and_zero_capacity();
     test_pop_for_times_out_when_empty();
     test_producer_consumer();
-    if (g_failures > 0) {
-        std::cerr << g_failures << " check(s) failed\n";
-        return 1;
-    }
-    std::cout << "PASS\n";
-    return 0;
+    return test_result();
 }
