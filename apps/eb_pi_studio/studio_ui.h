@@ -13,8 +13,13 @@
 #include "eb_engine/event_window.h"
 #include "eb_engine/hot_pixels.h"
 #include "eb_engine/live_camera.h"
+#include "eb_engine/orbit_camera.h"
+#include "eb_engine/point_set.h"
 #include "eb_engine/rate_meter.h"
+#include "eb_engine/time_surface.h"
+#include "eb_engine/voxel_grid.h"
 #include "gl_texture.h"
+#include "scene3d.h"
 
 namespace eb_pi_studio {
 
@@ -51,9 +56,16 @@ private:
     //  Accumulation: like Metavision Studio: every 1/fps seconds, show the last `accumulation` of events.
     enum class FrameMode { Packets, Accumulation };
 
+    /// What the main view draws. All modes draw the same frame (shown_).
+    enum class ViewMode { EventFrame, TimeSurface, Points3D, Voxels };
+    static bool is_3d(ViewMode m) {
+        return m == ViewMode::Points3D || m == ViewMode::Voxels;
+    }
+
     void draw_menu_bar();
     void draw_main_view(float width, float height);
     void draw_side_panel(float width, float height);
+    void draw_image_view(); ///< event frame, time surface
     void draw_bottom_panel(float width, float height);
     void draw_status_bar();
 
@@ -63,6 +75,12 @@ private:
     void draw_accumulation_settings();
     void draw_display_section();
     void draw_camera_info_section();
+
+    // View modes (view_modes.cpp).
+    void draw_view_section();
+    void draw_3d_view();
+    void set_view_mode(ViewMode mode);
+    void rebuild_scene(); ///< 3D modes: shown_ -> scene_
 
     // Camera settings (settings_panel.cpp).
     void draw_stream_section();
@@ -132,6 +150,20 @@ private:
     eb::EventFrame frame_;
     GlTexture texture_;
     bool frame_dirty_ = false;
+
+    // --- View modes ---------------------------------------------------------------------------
+    ViewMode view_mode_       = ViewMode::EventFrame;
+    eb::TimeSurface time_surface_;
+    eb::Colormap surface_map_ = eb::Colormap::Jet;
+    Scene3D scene_;
+    eb::OrbitCamera orbit_;
+    eb::PointSet points_;
+    int max_points_k_ = 1000; ///< thousands
+    float point_size_ = 2.0f; ///< screen pixels
+    eb::VoxelGrid voxels_;
+    eb::VoxelSettings voxel_settings_;
+    bool voxel_by_count_ = false; ///< colour by event count instead of polarity
+    bool rotating_ = false, panning_ = false; ///< mouse drag in the 3D view
 
     // --- Statistics ---------------------------------------------------------------------------
     std::uint64_t frames_shown_   = 0;

@@ -175,7 +175,21 @@ void StudioUi::rebuild_frame() {
     if (!have_frame_) {
         return;
     }
+    if (is_3d(view_mode_)) {
+        rebuild_scene();
+        return;
+    }
     const auto &info = camera_.info();
+    if (view_mode_ == ViewMode::TimeSurface) {
+        if (info.width > 0 && (time_surface_.width() != info.width || time_surface_.height() != info.height)) {
+            time_surface_.resize(info.width, info.height);
+        }
+        if (time_surface_.width() > 0) {
+            time_surface_.update(shown_, surface_map_);
+            texture_.upload(time_surface_.rgba().data(), time_surface_.width(), time_surface_.height());
+        }
+        return;
+    }
     if (info.width > 0 && (frame_.width() != info.width || frame_.height() != info.height)) {
         frame_.resize(info.width, info.height);
     }
@@ -215,6 +229,7 @@ void StudioUi::open_camera(const std::string &serial) {
     source_error_.clear();
     shown_      = eb::EventWindow();
     have_frame_ = false;
+    time_surface_.reset();
     try {
         camera_.open(serial);
     } catch (const std::exception &e) {
@@ -249,6 +264,7 @@ void StudioUi::close_camera() {
     camera_.close();
     shown_      = eb::EventWindow();
     have_frame_ = false;
+    time_surface_.reset();
     paused_     = false;
     cam_        = SettingsCache{};
     tool_       = ImageTool::None;
@@ -411,41 +427,47 @@ void StudioUi::draw_main_view(float width, float height) {
 
     if (!camera_.is_open()) {
         centered_text_disabled("No source open: pick a camera in the side panel");
-    } else if (!texture_.valid() || !have_frame_) {
+    } else if (!have_frame_) {
         centered_text_disabled("Waiting for events...");
-    } else {
-        const ImVec2 avail = ImGui::GetContentRegionAvail();
-        const float w = static_cast<float>(texture_.width()), h = static_cast<float>(texture_.height());
-        float z = zoom_fit_ ? std::max(0.01f, std::min(avail.x / w, avail.y / h)) : zoom_;
-        shown_zoom_      = z;
-        const ImVec2 disp(w * z, h * z);
-        const ImVec2 pos = ImGui::GetCursorPos();
-        ImGui::SetCursorPos(ImVec2(pos.x + std::max(0.0f, (avail.x - disp.x) * 0.5f),
-                                   pos.y + std::max(0.0f, (avail.y - disp.y) * 0.5f)));
-        // An invisible button takes the mouse (both buttons) so the window and mask tools can drag.
-        ImGui::InvisibleButton("##image", disp, ImGuiButtonFlags_MouseButtonLeft | ImGuiButtonFlags_MouseButtonRight);
-        const ImVec2 origin = ImGui::GetItemRectMin();
-        ImDrawList *dl      = ImGui::GetWindowDrawList();
-        dl->AddImage(texture_.imgui_id(), origin, ImVec2(origin.x + disp.x, origin.y + disp.y));
-
-        if (ImGui::IsItemHovered() || dragging_) {
-            const ImVec2 m = ImGui::GetIO().MousePos;
-            hover_x_       = std::clamp(static_cast<int>((m.x - origin.x) / z), 0, texture_.width() - 1);
-            hover_y_       = std::clamp(static_cast<int>((m.y - origin.y) / z), 0, texture_.height() - 1);
-        }
-        const float wheel = ImGui::GetIO().MouseWheel;
-        if (ImGui::IsWindowHovered() && wheel != 0.0f) {
-            zoom_fit_ = false;
-            zoom_     = std::clamp(z * std::pow(1.2f, wheel), kMinZoom, kMaxZoom);
-        }
-        handle_image_tools(origin, z);
-        draw_image_overlays(origin, z);
+    } else if (is_3d(view_mode_)) {
+        draw_3d_view();
+    } else if (texture_.valid()) {
+        draw_image_view();
     }
     if (camera_.is_open()) {
         draw_view_banners();
     }
     ImGui::EndChild();
     ImGui::PopStyleVar();
+}
+
+void StudioUi::draw_image_view() {
+    const ImVec2 avail = ImGui::GetContentRegionAvail();
+    const float w = static_cast<float>(texture_.width()), h = static_cast<float>(texture_.height());
+    float z = zoom_fit_ ? std::max(0.01f, std::min(avail.x / w, avail.y / h)) : zoom_;
+    shown_zoom_      = z;
+    const ImVec2 disp(w * z, h * z);
+    const ImVec2 pos = ImGui::GetCursorPos();
+    ImGui::SetCursorPos(ImVec2(pos.x + std::max(0.0f, (avail.x - disp.x) * 0.5f),
+                               pos.y + std::max(0.0f, (avail.y - disp.y) * 0.5f)));
+    // An invisible button takes the mouse (both buttons) so the window and mask tools can drag.
+    ImGui::InvisibleButton("##image", disp, ImGuiButtonFlags_MouseButtonLeft | ImGuiButtonFlags_MouseButtonRight);
+    const ImVec2 origin = ImGui::GetItemRectMin();
+    ImDrawList *dl      = ImGui::GetWindowDrawList();
+    dl->AddImage(texture_.imgui_id(), origin, ImVec2(origin.x + disp.x, origin.y + disp.y));
+
+    if (ImGui::IsItemHovered() || dragging_) {
+        const ImVec2 m = ImGui::GetIO().MousePos;
+        hover_x_       = std::clamp(static_cast<int>((m.x - origin.x) / z), 0, texture_.width() - 1);
+        hover_y_       = std::clamp(static_cast<int>((m.y - origin.y) / z), 0, texture_.height() - 1);
+    }
+    const float wheel = ImGui::GetIO().MouseWheel;
+    if (ImGui::IsWindowHovered() && wheel != 0.0f) {
+        zoom_fit_ = false;
+        zoom_     = std::clamp(z * std::pow(1.2f, wheel), kMinZoom, kMaxZoom);
+    }
+    handle_image_tools(origin, z);
+    draw_image_overlays(origin, z);
 }
 
 void StudioUi::draw_side_panel(float width, float height) {
@@ -462,6 +484,9 @@ void StudioUi::draw_side_panel(float width, float height) {
         if (open) {
             draw_stream_section();
         }
+    }
+    if (ImGui::CollapsingHeader("View mode", ImGuiTreeNodeFlags_DefaultOpen)) {
+        draw_view_section();
     }
     if (ImGui::CollapsingHeader("Frames", ImGuiTreeNodeFlags_DefaultOpen)) {
         draw_frames_section();
@@ -727,6 +752,9 @@ void StudioUi::draw_display_section() {
         frame_dirty_ = true;
     }
 
+    if (is_3d(view_mode_)) {
+        return; // the rest is image zoom; the 3D views have their own controls
+    }
     // Zoom.
     ImGui::Checkbox("Fit to view", &zoom_fit_);
     ImGui::SameLine();
@@ -843,7 +871,7 @@ void StudioUi::draw_status_bar() {
     }
     ImGui::SameLine();
     ImGui::TextDisabled("  |  UI %.0f fps", ImGui::GetIO().Framerate);
-    if (camera_.is_open() && texture_.valid()) {
+    if (camera_.is_open() && texture_.valid() && !is_3d(view_mode_)) {
         ImGui::SameLine();
         ImGui::TextDisabled("  |  zoom %.2fx", shown_zoom_);
     }

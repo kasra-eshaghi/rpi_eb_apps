@@ -157,6 +157,7 @@ void StudioUi::reset_camera_to_defaults() {
     if (!camera_.is_streaming()) {
         failed |= report(camera_.set_streaming(true), "Starting the event stream");
     }
+    time_surface_.reset(); // timestamps restart from 0 if the stream was restarted
     overlay_dirty_ = true;
     refresh_settings();
     char buf[96];
@@ -187,6 +188,7 @@ void StudioUi::draw_stream_section() {
         ImGui::BeginDisabled(wait > 0.0);
         if (ImGui::Button(label, ImVec2(-1, 0))) {
             const auto t0 = std::chrono::steady_clock::now();
+            time_surface_.reset(); // timestamps restart from 0
             if (!report(camera_.set_streaming(true), "Starting the event stream")) {
                 char buf[96];
                 std::snprintf(buf, sizeof(buf), "Event stream started (%.0f ms, settings re-applied)", elapsed_ms(t0));
@@ -276,11 +278,17 @@ void StudioUi::draw_region_section() {
     // Mouse tool on the image.
     int tool = static_cast<int>(tool_);
     ImGui::TextDisabled("Mouse on the image:");
+    const bool image_view = !is_3d(view_mode_);
+    ImGui::BeginDisabled(!image_view);
     ImGui::RadioButton("View", &tool, static_cast<int>(ImageTool::None));
     ImGui::SameLine();
     ImGui::RadioButton("Draw windows", &tool, static_cast<int>(ImageTool::DrawWindow));
     ImGui::SameLine();
     ImGui::RadioButton("Mask brush", &tool, static_cast<int>(ImageTool::MaskBrush));
+    ImGui::EndDisabled();
+    if (!image_view) {
+        ImGui::TextDisabled("(not available in the 3D views)");
+    }
     if (tool != static_cast<int>(tool_)) {
         tool_     = static_cast<ImageTool>(tool);
         dragging_ = false;

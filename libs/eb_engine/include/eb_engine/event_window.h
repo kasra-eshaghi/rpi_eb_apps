@@ -1,6 +1,8 @@
 #pragma once
 
+#include <algorithm>
 #include <cstddef>
+#include <cstdint>
 #include <memory>
 #include <utility>
 #include <vector>
@@ -34,5 +36,34 @@ struct EventWindow {
     /// The events of one slice (shares ownership of the slice).
     static EventWindow from_slice(const std::shared_ptr<const EventSlice> &slice);
 };
+
+/// Calls fn(event) for about one event in `stride` (all of them if stride <= 1), oldest first.
+/// One event is picked at a pseudo-random place in each run of `stride`: the sensor sends events
+/// in groups of neighbouring pixels, so a fixed step would keep hitting the same columns.
+template <typename Fn>
+void for_each_sampled(const EventWindow &window, std::size_t stride, Fn &&fn) {
+    if (stride <= 1) {
+        for (const auto &[b, e] : window.ranges) {
+            for (const auto *ev = b; ev != e; ++ev) {
+                fn(*ev);
+            }
+        }
+        return;
+    }
+    std::uint32_t rng = 0x9E3779B9u; // fixed seed: the same window always gives the same picture
+    for (const auto &[b, e] : window.ranges) {
+        const auto n = static_cast<std::size_t>(e - b);
+        for (std::size_t i = 0; i < n; i += stride) {
+            rng = rng * 1664525u + 1013904223u;
+            fn(b[i + (rng >> 8) % std::min(stride, n - i)]);
+        }
+    }
+}
+
+/// Smallest stride that keeps n_events / stride at or below max_events.
+inline std::size_t sampling_stride(std::size_t n_events, std::size_t max_events) {
+    max_events = std::max<std::size_t>(1, max_events);
+    return std::max<std::size_t>(1, (n_events + max_events - 1) / max_events);
+}
 
 } // namespace eb

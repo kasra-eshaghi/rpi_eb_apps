@@ -3,8 +3,10 @@
 add_executable(eb_pi_studio
     gl_texture.cpp
     main.cpp
+    scene3d.cpp
     settings_panel.cpp
-    studio_ui.cpp)
+    studio_ui.cpp
+    view_modes.cpp)
 # imgui_backend_gles3 must come before ImGui::ImGui (see third_party/CMakeLists.txt).
 target_link_libraries(eb_pi_studio PRIVATE
     eb_engine

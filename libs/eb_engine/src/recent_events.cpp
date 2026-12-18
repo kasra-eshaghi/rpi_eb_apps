@@ -9,7 +9,8 @@ void RecentEvents::set_keep_us(Metavision::timestamp keep_us) {
     keep_us_ = std::max<Metavision::timestamp>(0, keep_us);
     if (keep_us_ == 0) {
         chunks_.clear();
-        latest_ = -1;
+        latest_ = capped_before_ = -1;
+        stored_                  = 0;
     } else {
         prune_locked();
     }
@@ -41,6 +42,7 @@ void RecentEvents::push(const Metavision::EventCD *begin, const Metavision::Even
         return;
     }
     latest_ = std::max(latest_, chunk->back().t);
+    stored_ += chunk->size();
     chunks_.push_back(std::move(chunk));
     prune_locked();
 }
@@ -49,7 +51,14 @@ void RecentEvents::prune_locked() {
     // Drop whole chunks whose newest event is older than the history to keep.
     const Metavision::timestamp oldest_needed = latest_ - keep_us_;
     while (!chunks_.empty() && chunks_.front()->back().t < oldest_needed) {
+        stored_ -= chunks_.front()->size();
         chunks_.pop_front();
+    }
+    // Event cap; always keep the newest chunk.
+    while (stored_ > max_events_ && chunks_.size() > 1) {
+        stored_ -= chunks_.front()->size();
+        chunks_.pop_front();
+        capped_before_ = chunks_.front()->front().t;
     }
 }
 
@@ -62,6 +71,7 @@ EventWindow RecentEvents::window(Metavision::timestamp duration_us) const {
         }
         w.t_end   = latest_ + 1;
         w.t_begin = w.t_end - std::max<Metavision::timestamp>(1, duration_us);
+        w.t_begin = std::min(std::max(w.t_begin, capped_before_), w.t_end);
         // Newest chunks first, until one ends before the window.
         for (auto it = chunks_.rbegin(); it != chunks_.rend() && (*it)->back().t >= w.t_begin; ++it) {
             w.owners.push_back(*it);
@@ -87,7 +97,8 @@ Metavision::timestamp RecentEvents::latest_t() const {
 void RecentEvents::clear() {
     std::lock_guard<std::mutex> lock(mutex_);
     chunks_.clear();
-    latest_ = -1;
+    latest_ = capped_before_ = -1;
+    stored_                  = 0;
 }
 
 } // namespace eb

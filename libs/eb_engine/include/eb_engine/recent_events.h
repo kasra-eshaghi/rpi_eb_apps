@@ -1,5 +1,6 @@
 #pragma once
 
+#include <cstddef>
 #include <deque>
 #include <memory>
 #include <mutex>
@@ -20,6 +21,12 @@ namespace eb {
 /// Thread-safe.
 class RecentEvents {
 public:
+    /// Default cap on stored events (320 MB), so a long history can't exhaust the Pi's memory
+    /// during a burst.
+    static constexpr std::size_t kDefaultMaxEvents = 20'000'000;
+
+    explicit RecentEvents(std::size_t max_events = kDefaultMaxEvents) : max_events_(max_events) {}
+
     /// How much history to keep, in µs of camera time. 0 disables the history (push() does
     /// nothing) and frees it.
     void set_keep_us(Metavision::timestamp keep_us);
@@ -31,6 +38,7 @@ public:
 
     /// The events of the last `duration_us`, ending at the newest event: [t_end - duration, t_end)
     /// with t_end = newest timestamp + 1. Empty window (t_begin = t_end = 0) if nothing was pushed.
+    /// If the event cap already dropped part of that time, t_begin moves up to what is left.
     EventWindow window(Metavision::timestamp duration_us) const;
 
     /// Timestamp of the newest event pushed, -1 if none.
@@ -45,6 +53,9 @@ private:
     std::deque<std::shared_ptr<const EventWindow::Buffer>> chunks_; ///< each non-empty, in time order
     Metavision::timestamp keep_us_ = 0;
     Metavision::timestamp latest_  = -1;
+    const std::size_t max_events_;
+    std::size_t stored_                   = 0;  ///< events in chunks_
+    Metavision::timestamp capped_before_ = -1; ///< history before this time was dropped by the event cap
 };
 
 } // namespace eb

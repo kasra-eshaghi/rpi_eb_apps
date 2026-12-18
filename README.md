@@ -48,6 +48,25 @@ source ~/repos/psee_env.sh        # over SSH this also points windows at the Pi'
 Space pauses/resumes the live view; the mouse wheel over the image zooms; Esc leaves the
 window/mask tool; Ctrl+Q or Ctrl+C quits.
 
+### View modes
+
+Chosen under "View mode" in the side panel. All of them draw the same frame, as set under "Frames"
+(packets, or accumulation + fps); the mode only changes how it is drawn. For longer trails, use
+accumulation + fps with a long accumulation, e.g. 200 ms at 30 fps.
+
+- **Event frame:** the latest event of each pixel, ON or OFF colour.
+- **Time surface:** how recently within the frame each pixel had an event, as a colour map.
+- **3D points:** events as points in (x, y, time). Above "max points" (default 1 million) an
+  evenly spread sample is drawn, and the view says so.
+- **Voxel grid:** events counted in cells of "pixel bin size" squared (x, y) by one time bin, drawn as cubes coloured by polarity or
+  count. Raise "min events" to hide background noise. At most 60,000 cubes are drawn (the fullest cells).
+
+In the 3D views, drag rotates, right-drag pans, the wheel zooms and a double-click resets. The ROI
+and mask tools work on the event frame and time surface only.
+
+The event history behind accumulation mode is capped at 20 million events (320 MB), so in a very
+long burst a frame can be shorter than asked; "Shown frame" gives the actual length.
+
 ### Camera settings
 
 The side panel (once a camera is open) has sections for biases, ROI/RONI windows and the pixel
