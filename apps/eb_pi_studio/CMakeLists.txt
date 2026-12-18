@@ -1,0 +1,14 @@
+# eb_pi_studio: Metavision Studio-style viewer for the GenX320 on the Raspberry Pi 5.
+# Thin Dear ImGui front end; all non-UI work lives in libs/eb_engine.
+add_executable(eb_pi_studio
+    main.cpp
+    studio_ui.cpp)
+# imgui_backend_gles3 must come before ImGui::ImGui (see third_party/CMakeLists.txt).
+target_link_libraries(eb_pi_studio PRIVATE
+    eb_engine
+    imgui_backend_gles3
+    implot
+    ImGui::ImGui
+    glfw
+    GLES::GLESv2
+    project_warnings)

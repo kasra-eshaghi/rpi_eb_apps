@@ -1,6 +1,7 @@
 # Build output
 build/
 build-*/
+agent_chats/
 
 # Editor / tooling
 .vscode/

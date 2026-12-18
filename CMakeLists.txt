@@ -26,7 +26,28 @@ if(MetavisionSDK_VERSION VERSION_LESS 5.0 OR NOT MetavisionSDK_VERSION VERSION_L
 endif()
 message(STATUS "Using OpenEB ${MetavisionSDK_VERSION} from ${MetavisionSDK_DIR}")
 
+# --- Dependencies: UI (Dear ImGui + GLFW + OpenGL ES 3) ------------------------
+# Only the UI app needs these; the engine library and its tests do not.
+#   sudo apt install libimgui-dev libstb-dev libglfw3-dev libgles-dev
+list(APPEND CMAKE_MODULE_PATH "${CMAKE_CURRENT_SOURCE_DIR}/cmake")
+find_package(ImGui 1.86 REQUIRED)
+find_package(glfw3 3.3 REQUIRED)
+find_library(GLESv2_LIBRARY NAMES GLESv2 REQUIRED)
+find_path(GLES3_INCLUDE_DIR GLES3/gl3.h REQUIRED)
+add_library(GLES::GLESv2 UNKNOWN IMPORTED)
+set_target_properties(GLES::GLESv2 PROPERTIES
+    IMPORTED_LOCATION "${GLESv2_LIBRARY}"
+    INTERFACE_INCLUDE_DIRECTORIES "${GLES3_INCLUDE_DIR}")
+find_package(Threads REQUIRED)
+
+# Warning flags for our own code (not for third_party/). Add with:
+#   target_link_libraries(<target> PRIVATE project_warnings)
+add_library(project_warnings INTERFACE)
+target_compile_options(project_warnings INTERFACE -Wall -Wextra -Wpedantic)
+
 # --- Project parts -----------------------------------------------------------
+add_subdirectory(third_party)
+add_subdirectory(libs/eb_engine)
 add_subdirectory(apps)
 
 include(CTest)   # provides BUILD_TESTING (ON by default) and enable_testing()

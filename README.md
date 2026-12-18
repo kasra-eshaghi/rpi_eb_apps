@@ -8,6 +8,9 @@ C++ applications for a Prophesee GenX320 event camera on a Raspberry Pi 5, built
 
 - OpenEB 5.x installed (here: `/usr/local`, found by CMake via `/usr/local/share/cmake`)
 - CMake >= 3.16 and a C++17 compiler (g++ 12 here)
+- For the UI app: Dear ImGui 1.86, GLFW 3.3 and OpenGL ES 3 headers:
+  `sudo apt install libimgui-dev libstb-dev libglfw3-dev libgles-dev`
+  (ImPlot and an OpenGL ES 3 build of ImGui's OpenGL3 backend are vendored in `third_party/`)
 
 ## Build and test
 
@@ -24,9 +27,20 @@ If OpenEB is installed somewhere else, add `-DCMAKE_PREFIX_PATH=/that/prefix` to
 ## Layout
 
 ```
-CMakeLists.txt     top level: compiler settings, finds OpenEB
-apps/              one folder per application
-tests/             sdk_smoke_test (no hardware) and camera_discovery_test (needs the camera)
+CMakeLists.txt        top level: compiler settings, finds OpenEB and the UI libraries
+cmake/                FindImGui.cmake (Debian's libimgui-dev)
+apps/eb_pi_studio/    Metavision Studio-style viewer (Dear ImGui + GLFW + OpenGL ES 3)
+libs/eb_engine/       engine library used by the app; no UI code, unit-testable headless
+third_party/          vendored ImPlot v0.14 and ImGui OpenGL3 backend (see its README)
+tests/                sdk_smoke_test, engine unit tests (no hardware) and
+                      camera_discovery_test (needs the camera, label `hardware`)
+```
+
+## Run eb_pi_studio
+
+```bash
+source ~/repos/psee_env.sh        # over SSH this also points windows at the Pi's monitor
+./build/apps/eb_pi_studio/eb_pi_studio
 ```
 
 ## Linking to OpenEB
