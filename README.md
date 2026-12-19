@@ -10,7 +10,7 @@ C++ applications for a Prophesee GenX320 event camera on a Raspberry Pi 5, built
 - CMake >= 3.16 and a C++17 compiler (g++ 12 here)
 - For the UI app: Dear ImGui 1.86, GLFW 3.3 and OpenGL ES 3 headers:
   `sudo apt install libimgui-dev libstb-dev libglfw3-dev libgles-dev`
-  (ImPlot and an OpenGL ES 3 build of ImGui's OpenGL3 backend are vendored in `third_party/`)
+  (an OpenGL ES 3 build of ImGui's OpenGL3 backend is vendored in `third_party/`)
 
 ## Build and test
 
@@ -31,7 +31,7 @@ CMakeLists.txt        top level: compiler settings, finds OpenEB and the UI libr
 cmake/                FindImGui.cmake (Debian's libimgui-dev)
 apps/eb_pi_studio/    Metavision Studio-style viewer (Dear ImGui + GLFW + OpenGL ES 3)
 libs/eb_engine/       engine library used by the app; no UI code, unit-testable headless
-third_party/          vendored ImPlot v0.14, ImGui OpenGL3 backend, nlohmann/json (see its README)
+third_party/          vendored ImGui OpenGL3 backend, nlohmann/json (see its README)
 tests/                sdk_smoke_test, engine unit tests (no hardware, label `engine`),
                       camera_discovery_test, live_camera_test, recording_test and
                       camera_settings_test (need the camera, label `hardware`;
@@ -96,6 +96,26 @@ the same as for the camera. Every frame is shown, none is dropped:
 - DAT files have no index: seeking reads the file up to the position, which is slower in long files.
 - "File info" reads the whole file once in the background for the event count and duration.
 - A frame holds at most 20 million events; a longer packet or accumulation shows only its newest ones.
+
+### Export
+
+With a recording open, "Export" converts it or cuts a part out of it. It runs OpenEB's installed
+`metavision_file_*` tools in the background, so playback goes on meanwhile. The result is saved next
+to the recording; existing files are never overwritten, and a failed or cancelled export leaves
+nothing behind.
+
+| Export to      | From           | Notes                                                                |
+|----------------|----------------|----------------------------------------------------------------------|
+| HDF5           | RAW, DAT       | less than half the size of RAW in our test                           |
+| DAT            | RAW, HDF5      | 8 bytes per event                                                    |
+| CSV            | RAW, HDF5, DAT | lines of `x,y,polarity,time (us)`; about 17 bytes per event          |
+| Video (AVI)    | RAW, HDF5, DAT | always 30 frames/s; choose slow motion and accumulation time         |
+| Cut            | RAW, HDF5      | right-drag on the seek bar to choose the range; keeps the format     |
+
+- A cut starts again at time 0. HDF5 is cut exactly; RAW is cut between data buffers, so its ends can
+  be off by a fraction of a millisecond or more when there are few events.
+- There is no percentage for HDF5 input, because its library doesn't report a position.
+- An export stops with less than 500 MB free. Recording is locked while an export runs.
 
 ### Camera settings
 

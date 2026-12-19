@@ -12,6 +12,7 @@
 #include "eb_engine/event_frame.h"
 #include "eb_engine/event_slicer.h"
 #include "eb_engine/event_window.h"
+#include "eb_engine/export_job.h"
 #include "eb_engine/file_player.h"
 #include "eb_engine/hot_pixels.h"
 #include "eb_engine/live_camera.h"
@@ -103,6 +104,19 @@ private:
     void refresh_files();
     eb::PlaybackSettings playback_settings() const;
 
+    // Export (export_panel.cpp).
+    void update_export();
+    void reset_export_choices(); ///< after opening a file
+    void draw_export_section();
+    void draw_export_video_options();
+    void draw_export_cut_options();
+    void draw_cut_range(const ImVec2 &seek_min, const ImVec2 &seek_max); ///< on the seek bar, the last item
+    eb::ExportRequest export_request() const;
+    void start_export();
+    bool exporting() const {
+        return export_job_ && export_job_->state() == eb::ExportJob::State::Running;
+    }
+
     void draw_source_section();
     void draw_frames_section();
     void draw_packet_settings();
@@ -154,7 +168,6 @@ private:
     float bottom_panel_height_ = 170.0f;
     bool dark_theme_           = true;
     bool show_imgui_demo_      = false;
-    bool show_implot_demo_     = false;
     bool quit_requested_       = false;
 
     // --- Source -----------------------------------------------------------------------------
@@ -183,6 +196,17 @@ private:
     eb::RateMeter played_us_;       ///< recording time played per second = measured speed
     double play_started_   = 0.0;   ///< UI time when playing (re)started
     double measured_speed_ = 0.0;   ///< 0 until measured; kept while paused
+
+    // --- Export -------------------------------------------------------------------------------------
+    std::unique_ptr<eb::ExportJob> export_job_; ///< the running or last export
+    eb::ExportFormat export_format_ = eb::ExportFormat::Hdf5;
+    char export_name_[128]          = {}; ///< empty: made from the recording's name
+    std::string export_error_;            ///< why the last export could not start
+    long long video_accumulation_us_ = 33'333;
+    float video_slow_motion_         = 1.0f;
+    long long cut_begin_ = 0, cut_end_ = -1; ///< µs from the start of the recording; end -1: its end
+    bool cut_dragging_       = false;
+    long long cut_drag_from_ = 0;
 
     // --- Frames (applied to the camera on change) ----------------------------------------------
     FrameMode frame_mode_ = FrameMode::Packets;

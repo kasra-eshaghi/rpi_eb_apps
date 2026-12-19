@@ -9,6 +9,7 @@ add_library(eb_engine STATIC
     src/event_frame.cpp
     src/event_slicer.cpp
     src/event_window.cpp
+    src/export_job.cpp
     src/file_player.cpp
     src/hot_pixels.cpp
     src/live_camera.cpp

@@ -13,7 +13,7 @@ add_test(NAME camera_discovery_test COMMAND camera_discovery_test)
 set_tests_properties(camera_discovery_test PROPERTIES LABELS hardware)
 
 # --- eb_engine unit tests (no camera, no display) -------------------------------
-foreach(test_name engine_bounded_queue_test engine_pipeline_test engine_playback_test engine_settings_test
+foreach(test_name engine_bounded_queue_test engine_export_test engine_pipeline_test engine_playback_test engine_settings_test
         engine_views_test)
     add_executable(${test_name} ${test_name}.cpp)
     target_link_libraries(${test_name} PRIVATE eb_engine project_warnings)

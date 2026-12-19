@@ -89,7 +89,7 @@ void StudioUi::draw_record_section() {
     if (!camera_.is_recording()) {
         ImGui::SetNextItemWidth(-1);
         ImGui::InputTextWithHint("##record_name", "name (empty: date and time)", record_name_, sizeof(record_name_));
-        ImGui::BeginDisabled(!camera_.is_streaming());
+        ImGui::BeginDisabled(!camera_.is_streaming() || exporting());
         ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.65f, 0.12f, 0.12f, 1.0f));
         ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(0.80f, 0.15f, 0.15f, 1.0f));
         ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(1, 1, 1, 1));
@@ -98,6 +98,9 @@ void StudioUi::draw_record_section() {
         }
         ImGui::PopStyleColor(3);
         ImGui::EndDisabled();
+        if (exporting()) { // both write to the disk; a recording must not fall behind
+            ImGui::TextColored(kWarnColour, "Wait for the export to finish.");
+        }
         ImGui::TextDisabled("RAW, in %s\n%s free", recordings_dir_.c_str(), format_bytes(free_bytes_).c_str());
         item_tooltip("The biases (.bias) and all camera settings (.json) are saved next to the recording.");
         return;
@@ -290,6 +293,7 @@ void StudioUi::open_file(const fs::path &path) {
     measured_speed_ = 0.0;
     seek_dragging_  = false;
     set_paused(false);
+    reset_export_choices();
     const auto &info = player_->info();
     log("Opened " + path.string() + " (" + info.container + (info.event_format.empty() ? "" : " " + info.event_format) +
         ", " + std::to_string(info.width) + "x" + std::to_string(info.height) + ", " + format_bytes(info.size_bytes) + ")");
@@ -398,6 +402,7 @@ void StudioUi::draw_playback_bar(float width, float height) {
             player_->seek(start + position);
         }
         seek_dragging_ = ImGui::IsItemActive();
+        draw_cut_range(ImGui::GetItemRectMin(), ImGui::GetItemRectMax());
     }
     ImGui::SameLine();
     ImGui::TextUnformatted(length.c_str());

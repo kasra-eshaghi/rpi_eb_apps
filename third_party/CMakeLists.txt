@@ -9,11 +9,3 @@ add_library(imgui_backend_gles3 STATIC imgui_backends/imgui_impl_opengl3.cpp)
 target_include_directories(imgui_backend_gles3 SYSTEM BEFORE PUBLIC imgui_backends)
 target_compile_definitions(imgui_backend_gles3 PUBLIC IMGUI_IMPL_OPENGL_ES3)
 target_link_libraries(imgui_backend_gles3 PUBLIC ImGui::ImGui GLES::GLESv2)
-
-# --- ImPlot v0.14 --------------------------------------------------------------
-add_library(implot STATIC
-    implot/implot.cpp
-    implot/implot_items.cpp
-    implot/implot_demo.cpp)
-target_include_directories(implot SYSTEM PUBLIC implot)
-target_link_libraries(implot PUBLIC ImGui::ImGui)

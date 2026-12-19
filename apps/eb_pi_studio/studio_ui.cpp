@@ -8,7 +8,6 @@
 #include <exception>
 
 #include <imgui.h>
-#include <implot.h>
 
 namespace eb_pi_studio {
 namespace {
@@ -90,6 +89,10 @@ StudioUi::StudioUi() {
 }
 
 StudioUi::~StudioUi() {
+    if (exporting()) {
+        log("Export cancelled: the app is closing");
+    }
+    export_job_.reset();
     close_camera();
 }
 
@@ -133,6 +136,7 @@ void StudioUi::update() {
     }
 
     update_recording();
+    update_export();
 
     if (player_) {
         update_playback();
@@ -282,10 +286,8 @@ void StudioUi::set_ui_theme(bool dark) {
     dark_theme_ = dark;
     if (dark) {
         ImGui::StyleColorsDark();
-        ImPlot::StyleColorsDark();
     } else {
         ImGui::StyleColorsLight();
-        ImPlot::StyleColorsLight();
     }
     // Follow the UI theme unless the user picked other event colours.
     if (palette_ == Palette::Dark || palette_ == Palette::Light) {
@@ -398,9 +400,6 @@ void StudioUi::draw() {
     if (show_imgui_demo_) {
         ImGui::ShowDemoWindow(&show_imgui_demo_);
     }
-    if (show_implot_demo_) {
-        ImPlot::ShowDemoWindow(&show_implot_demo_);
-    }
 }
 
 void StudioUi::draw_menu_bar() {
@@ -422,7 +421,6 @@ void StudioUi::draw_menu_bar() {
         }
         ImGui::Separator();
         ImGui::MenuItem("ImGui demo window", nullptr, &show_imgui_demo_);
-        ImGui::MenuItem("ImPlot demo window", nullptr, &show_implot_demo_);
         ImGui::EndMenu();
     }
     ImGui::EndMainMenuBar();
@@ -502,6 +500,9 @@ void StudioUi::draw_side_panel(float width, float height) {
     }
     if (ImGui::CollapsingHeader("Recordings", player_ || !open ? ImGuiTreeNodeFlags_DefaultOpen : 0)) {
         draw_files_section();
+    }
+    if ((player_ || exporting()) && ImGui::CollapsingHeader("Export", ImGuiTreeNodeFlags_DefaultOpen)) {
+        draw_export_section();
     }
     if (ImGui::CollapsingHeader("View mode", ImGuiTreeNodeFlags_DefaultOpen)) {
         draw_view_section();
@@ -908,6 +909,14 @@ void StudioUi::draw_status_bar() {
         if (camera_.is_recording()) {
             ImGui::SameLine();
             ImGui::TextColored(kErrorColour, "  |  REC %s", format_bytes(recording_.bytes).c_str());
+        }
+    }
+    if (exporting()) {
+        ImGui::SameLine();
+        if (export_job_->progress() >= 0.0f) {
+            ImGui::TextColored(kWarnColour, "  |  Exporting %.0f%%", export_job_->progress() * 100.0f);
+        } else {
+            ImGui::TextColored(kWarnColour, "  |  Exporting %s", format_bytes(export_job_->bytes()).c_str());
         }
     }
     ImGui::SameLine();
